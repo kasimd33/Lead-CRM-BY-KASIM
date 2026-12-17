@@ -275,8 +275,9 @@ export function formatClock(sec: number): string {
   return h > 0 ? `${h}:${mm}:${sss}` : `${mm}:${sss}`
 }
 
-/** Parse a "mm:ss" / "h:mm:ss" duration field into seconds. NaN when malformed. */
+/** Parse a "mm:ss" / "h:mm:ss" duration field into seconds. NaN when empty or malformed. */
 export function parseClock(raw: string): number {
+  if (!raw.trim()) return NaN
   const parts = raw.trim().split(':').map((x) => Number(x))
   if (parts.length === 0 || parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN
   if (parts.length === 1) return parts[0]!

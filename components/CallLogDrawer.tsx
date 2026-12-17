@@ -110,14 +110,17 @@ export default function CallLogDrawer({
     return timerDuration
   }, [manualMode, manualDuration, timerDuration])
 
+  // no-connect outcomes never carry talk time — auto-zero instead of erroring
+  const zeroOutcome = ['NO_ANSWER', 'BUSY', 'SWITCHED_OFF'].includes(outcome)
+  const effectiveDuration = zeroOutcome ? 0 : durationSec
+
   const nowLocal = toLocalInput(Date.now())
   const durationOk =
-    Number.isFinite(durationSec) && durationSec >= 0 && durationSec <= 4 * 3600
-  const zeroOk = !['NO_ANSWER', 'BUSY', 'SWITCHED_OFF'].includes(outcome) || durationSec === 0
+    Number.isFinite(effectiveDuration) && effectiveDuration >= 0 && effectiveDuration <= 4 * 3600
   const notesOk = outcome !== 'ANSWERED' || notes.trim().length > 0
   const startOk = !manualMode || (manualStart !== '' && manualStart <= nowLocal)
   const followUpOk = !nextFollowUp || new Date(nextFollowUp).getTime() > Date.now()
-  const canSave = durationOk && zeroOk && notesOk && startOk && followUpOk && !busy
+  const canSave = durationOk && notesOk && startOk && followUpOk && !busy
 
   function requestClose() {
     if (notes.trim().length > 0 || (manualMode && manualDuration !== 'mm:ss')) {
@@ -163,7 +166,7 @@ export default function CallLogDrawer({
           direction,
           outcome,
           startedAt: new Date(manualStart).toISOString(),
-          durationSec,
+          durationSec: effectiveDuration,
           notes: notes.trim(),
           nextFollowUp: nextFollowUp ? new Date(nextFollowUp).toISOString() : null,
         })
@@ -182,7 +185,7 @@ export default function CallLogDrawer({
         direction,
         outcome,
         startedAt,
-        durationSec,
+        durationSec: effectiveDuration,
         notes: notes.trim(),
         nextFollowUp: nextFollowUp ? new Date(nextFollowUp).toISOString() : null,
         force,
@@ -199,7 +202,7 @@ export default function CallLogDrawer({
       if (result?.ok) {
         if (!manualMode) timer.stop()
         toast.success(
-          `${lead.lead_code} — call logged (${OUTCOME_LABEL[outcome]}, ${formatTalkTime(durationSec)})`
+          `${lead.lead_code} — call logged (${OUTCOME_LABEL[outcome]}, ${formatTalkTime(effectiveDuration)})`
         )
         window.dispatchEvent(new Event('calls-changed'))
         onClose()
@@ -378,7 +381,12 @@ export default function CallLogDrawer({
                           setManualMode(false)
                           void save()
                         }}
-                        disabled={busy}
+                        disabled={!canSave}
+                        title={
+                          zeroOutcome && timerDuration > 0
+                            ? `${OUTCOME_LABEL[outcome]} — talk time will be saved as 0`
+                            : undefined
+                        }
                         className="btn-primary !text-[12px]"
                       >
                         <Square size={12} strokeWidth={1.5} />
@@ -458,7 +466,7 @@ export default function CallLogDrawer({
                 Duration {!manualMode && <span className="text-ink-faint">(from timer)</span>}
               </span>
               <input
-                value={manualMode ? manualDuration : formatClock(timerDuration)}
+                value={manualMode ? manualDuration : formatClock(zeroOutcome ? 0 : timerDuration)}
                 onChange={(e) => {
                   setManualMode(true)
                   setManualDuration(e.target.value)
@@ -530,9 +538,9 @@ export default function CallLogDrawer({
         {/* footer */}
         <div className="sticky bottom-0 mt-auto border-t border-hairline bg-surface px-5 py-3">
           <div className="flex items-center gap-2">
-            {!zeroOk && (
+            {zeroOutcome && timerDuration > 0 && !manualMode && (
               <span className="text-[11px] font-medium text-warning">
-                {OUTCOME_LABEL[outcome]} calls have 0 talk time.
+                {OUTCOME_LABEL[outcome]} — talk time will be saved as 0.
               </span>
             )}
             <span className="ml-auto text-[11px] text-ink-faint">

@@ -134,10 +134,27 @@ function WorkspaceInner() {
       },
     })
   }, [])
-  const openEditCall = useCallback((log: CallLog) => {
-    setSelectedLeadId(null)
-    setCallDrawer({ lead: null, editLog: log })
-  }, [])
+  const openEditCall = useCallback(
+    (log: CallLog) => {
+      setSelectedLeadId(null)
+      // the drawer needs a lead ref — prefer the live leads cache, fall back
+      // to the fields carried on the log (deleted lead keeps a stub)
+      const row = log.lead_id ? leads.find((l) => l.id === log.lead_id) : undefined
+      const lead: CallDrawerTarget['lead'] = row
+        ? { id: row.id, lead_code: row.lead_id, name: row.name, course: row.course, phone: row.phone }
+        : log.lead_id
+          ? {
+              id: log.lead_id,
+              lead_code: log.lead_code ?? '—',
+              name: log.lead_name ?? 'Deleted lead',
+              course: '',
+              phone: '',
+            }
+          : null
+      setCallDrawer({ lead, editLog: log })
+    },
+    [leads]
+  )
   const closeCallDrawer = useCallback(() => setCallDrawer(null), [])
 
   const kpiFilter = useCallback(
@@ -504,7 +521,7 @@ function WorkspaceInner() {
 
       {callDrawer && <CallLogDrawer target={callDrawer} onClose={closeCallDrawer} />}
 
-      <CallInProgressBanner onResume={() => setCallDrawer({ lead: null })} />
+      {!callDrawer && <CallInProgressBanner onResume={() => setCallDrawer({ lead: null })} />}
 
       {createOpen && <CreateLeadModal onClose={() => setCreateOpen(false)} onOpenLead={openLead} />}
 
