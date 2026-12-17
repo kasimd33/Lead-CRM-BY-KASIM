@@ -1,5 +1,5 @@
 [auth]
-allowed_redirect_urls = []
+allowed_redirect_urls = ["https://lead-crm-by-kasim.vercel.app", "https://lead-crm-by-kasim-2nft39qs8-kasims-projects-36d900dc.vercel.app"]
 require_email_verification = false
 verify_email_method = "code"
 reset_password_method = "code"
