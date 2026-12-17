@@ -11,12 +11,12 @@ import {
   useReactTable,
   type SortingState,
 } from '@tanstack/react-table'
-import { Search, Phone, MessageCircle, PhoneCall, Pencil, Trash2, ChevronDown, ChevronUp, ChevronsUpDown, ChevronLeft, ChevronRight, Columns3, X, SlidersHorizontal, Download } from 'lucide-react'
+import { Search, Phone, MessageCircle, PhoneCall, Pencil, Trash2, ChevronDown, ChevronUp, ChevronsUpDown, ChevronLeft, ChevronRight, Columns3, X, SlidersHorizontal, Download, CalendarDays } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { ALERT_STYLES, CSV_COLUMNS, COURSES, SOURCES, STATUSES, STATUS_STYLES } from '@/lib/constants'
 import type { Alert, LeadRow } from '@/lib/types'
 import type { GridFilter } from './Workspace'
-import { cx, downloadCsv, formatInr, shortDate, relativeTime, whatsappUrl } from '@/lib/utils'
+import { cx, istDateOf, istToday, downloadCsv, formatInr, shortDate, relativeTime, whatsappUrl } from '@/lib/utils'
 import { ConfirmModal } from './ui'
 import { toast } from '@/lib/toast'
 
@@ -72,13 +72,15 @@ export default function LeadsGrid({
     followup_alert: false,
   })
   const [columnsOpen, setColumnsOpen] = useState(false)
+  const [dateFilter, setDateFilter] = useState<{ field: DateField; value: string } | null>(null)
+  const [calOpen, setCalOpen] = useState(false)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [deleting, setDeleting] = useState<LeadRow | null>(null)
   const [deletingBusy, setDeletingBusy] = useState(false)
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [bulkDeleteBusy, setBulkDeleteBusy] = useState(false)
 
-  useEffect(() => setSelected(new Set()), [queueMode, filter.alert, filter.search, pillCourse, pillStatus, pillSource])
+  useEffect(() => setSelected(new Set()), [queueMode, filter.alert, filter.search, pillCourse, pillStatus, pillSource, dateFilter])
 
   const filtered = useMemo(() => {
     let rows = queueMode ? leads : allLeads
@@ -87,6 +89,15 @@ export default function LeadsGrid({
       if (pillCourse) rows = rows.filter((l) => l.course === pillCourse)
       if (pillStatus) rows = rows.filter((l) => l.status === pillStatus)
       if (pillSource) rows = rows.filter((l) => l.source === pillSource)
+      if (dateFilter) {
+        rows = rows.filter((l) => {
+          const iso =
+            dateFilter.field === 'follow_up_date'
+              ? (l.follow_up_date ?? '').slice(0, 10)
+              : istDateOf(l.date_added)
+          return iso === dateFilter.value
+        })
+      }
     }
     const q = queueMode ? '' : filter.search.trim().toLowerCase()
     if (q) {
@@ -102,7 +113,17 @@ export default function LeadsGrid({
       )
     }
     return rows
-  }, [queueMode, leads, allLeads, filter, pillCourse, pillStatus, pillSource])
+  }, [queueMode, leads, allLeads, filter, pillCourse, pillStatus, pillSource, dateFilter])
+
+  /* dates that hold at least one lead, for calendar markers */
+  const leadDates = useMemo(() => {
+    const s = new Set<string>()
+    for (const l of queueMode ? leads : allLeads) {
+      if (dateFilter?.field === 'date_added') s.add(istDateOf(l.date_added))
+      else if (l.follow_up_date) s.add(l.follow_up_date.slice(0, 10))
+    }
+    return s
+  }, [queueMode, leads, allLeads, dateFilter])
 
   const columns = useMemo(
     () => [
@@ -346,7 +367,7 @@ export default function LeadsGrid({
     initialState: { pagination: { pageSize: 25 } },
   })
 
-  const activeFilters = [pillCourse, pillStatus, pillSource, filter.alert].filter(Boolean).length
+  const activeFilters = [pillCourse, pillStatus, pillSource, filter.alert, dateFilter].filter(Boolean).length
 
   function exportSelected() {
     const rows = filtered.filter((l) => selected.has(l.id))
@@ -425,6 +446,66 @@ export default function LeadsGrid({
                   aria-label="Search leads"
                   className="input h-8 w-60 pl-7"
                 />
+              </div>
+              {/* calendar date filter */}
+              <div className="relative">
+                <button
+                  className={cx('btn-secondary', dateFilter && 'border-primary text-primary')}
+                  onClick={() => setCalOpen((o) => !o)}
+                  aria-expanded={calOpen}
+                  title="Filter leads by date"
+                >
+                  <CalendarDays size={14} strokeWidth={1.5} />
+                  {dateFilter ? shortDate(dateFilter.value + 'T00:00:00Z') : 'Date'}
+                </button>
+                {calOpen && (
+                  <>
+                    <div className="fixed inset-0 z-20" onClick={() => setCalOpen(false)} />
+                    <div className="absolute right-0 top-full z-30 w-64 rounded-lg border border-hairline bg-surface p-3 shadow-pop animate-fade-up">
+                      <div className="mb-2 flex items-center justify-between">
+                        <div className="flex gap-1" role="tablist" aria-label="Date field">
+                          {(['follow_up_date', 'date_added'] as DateField[]).map((f) => (
+                            <button
+                              key={f}
+                              role="tab"
+                              aria-selected={(dateFilter?.field ?? 'follow_up_date') === f}
+                              onClick={() =>
+                                setDateFilter((d) =>
+                                  d ? { ...d, field: f } : { field: f, value: istToday() }
+                                )
+                              }
+                              className={cx(
+                                'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                (dateFilter?.field ?? 'follow_up_date') === f
+                                  ? 'bg-primary text-white'
+                                  : 'bg-gray-100 text-ink-soft hover:bg-gray-200'
+                              )}
+                            >
+                              {f === 'follow_up_date' ? 'Follow-up' : 'Date added'}
+                            </button>
+                          ))}
+                        </div>
+                        {dateFilter && (
+                          <button
+                            onClick={() => setDateFilter(null)}
+                            className="text-[11px] font-medium text-ink-faint underline hover:text-ink"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <MiniCalendar
+                        marked={leadDates}
+                        field={dateFilter?.field ?? 'follow_up_date'}
+                        value={dateFilter?.value ?? null}
+                        onPick={(iso) => {
+                          setDateFilter((d) => ({ field: d?.field ?? 'follow_up_date', value: iso }))
+                          setCalOpen(false)
+                        }}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
               {/* column visibility */}
               <div className="relative">
@@ -721,5 +802,105 @@ function Select({
         ))}
       </select>
     </label>
+  )
+}
+
+
+/* ---------- Calendar date filter: mini month grid ---------- */
+type DateField = 'follow_up_date' | 'date_added'
+
+function MiniCalendar({
+  marked,
+  field,
+  value,
+  onPick,
+}: {
+  marked: Set<string>
+  field: DateField
+  value: string | null
+  onPick: (iso: string) => void
+}) {
+  const [monthUtc, setMonthUtc] = useState(() => {
+    const d = new Date()
+    return new Date(Date.UTC(d.getFullYear(), d.getMonth(), 1))
+  })
+
+  const startDow = monthUtc.getUTCDay() // Sunday-first grid
+  const daysInMonth = new Date(
+    Date.UTC(monthUtc.getUTCFullYear(), monthUtc.getUTCMonth() + 1, 0)
+  ).getUTCDate()
+  const todayIso = istToday()
+  const monthLabel = monthUtc.toLocaleDateString('en-IN', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+
+  const cells: (number | null)[] = [
+    ...[...Array(startDow)].map(() => null),
+    ...[...Array(daysInMonth)].map((_, i) => i + 1),
+  ]
+
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between">
+        <button
+          onClick={() =>
+            setMonthUtc(new Date(Date.UTC(monthUtc.getUTCFullYear(), monthUtc.getUTCMonth() - 1, 1)))
+          }
+          className="rounded-md p-1 text-ink-faint transition-colors hover:bg-gray-100 hover:text-ink"
+          aria-label="Previous month"
+        >
+          <ChevronLeft size={14} strokeWidth={1.5} />
+        </button>
+        <span className="text-[12px] font-semibold text-ink">{monthLabel}</span>
+        <button
+          onClick={() =>
+            setMonthUtc(new Date(Date.UTC(monthUtc.getUTCFullYear(), monthUtc.getUTCMonth() + 1, 1)))
+          }
+          className="rounded-md p-1 text-ink-faint transition-colors hover:bg-gray-100 hover:text-ink"
+          aria-label="Next month"
+        >
+          <ChevronRight size={14} strokeWidth={1.5} />
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-0.5 text-center">
+        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+          <span key={'wd' + i} className="text-[10px] font-medium text-ink-faint">
+            {d}
+          </span>
+        ))}
+        {cells.map((day, i) => {
+          if (day === null) return <span key={'b' + i} />
+          const iso = `${monthUtc.getUTCFullYear()}-${String(monthUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+          const hasLeads = marked.has(iso)
+          const isSelected = value === iso
+          const isToday = iso === todayIso
+          return (
+            <button
+              key={'d' + i}
+              onClick={() => onPick(iso)}
+              title={hasLeads ? day + ' — leads present' : String(day)}
+              className={cx(
+                'relative flex h-7 items-center justify-center rounded-md text-[11.5px] transition-colors',
+                isSelected
+                  ? 'bg-primary font-semibold text-white'
+                  : hasLeads
+                    ? 'bg-primary-soft font-medium text-primary hover:bg-primary hover:text-white'
+                    : 'text-ink-soft hover:bg-gray-100',
+                isToday && !isSelected && 'ring-1 ring-inset ring-line-strong'
+              )}
+            >
+              {day}
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-2 text-[10.5px] text-ink-faint">
+        {field === 'follow_up_date'
+          ? 'Shows leads with follow-up on the picked day.'
+          : 'Shows leads added on the picked day.'}
+      </p>
+    </div>
   )
 }
